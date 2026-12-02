@@ -4,3 +4,6 @@ pandas
 matplotlib
 numba
 pytest
+scikit-learn
+torch
+optuna

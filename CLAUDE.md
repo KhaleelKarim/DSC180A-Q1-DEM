@@ -99,6 +99,14 @@ The first four were provided by the professor. **Do not modify those four origin
 - `--designs FILE` (python only) re-runs exact designs from any CSV with `c2_A..c3_D` columns.
 - Writes a sidecar `<out>.meta.json` (one entry per batch: lang, seed/designs hash, n, git commit, versions, timing) and refuses to re-run the same lang+seed or designs file into the same CSV unless `--force`.
 
+### Neural-network surrogate (`src/nn_common.py`, `tune_nn.py`, `train_nn.py`, `evaluate_nn.py`)
+
+MLP predicting `log(KE_ratio)` from the 8 coefficients; default data `data/raw/python_seed42_n1000000.csv`.
+- Fixed stratified 80/10/10 split saved once to `models/nn/splits_<csv stem>_seed42.npz`; all scripts reuse it.
+- `tune_nn.py`: Optuna on a train subset (default 100k rows), resumable SQLite study in `models/nn_tuning/`; best params → `config/nn_best_params.json`.
+- `train_nn.py --run NAME --epochs E [--resume]`: full train split, checkpoints (`last.pt`, `best.pt`, `history.csv`) in `models/nn/NAME/`, early stopping, clean stop on SIGINT/SIGTERM, then test-set eval → `metrics.json` via `src/helper.py`.
+- GPU used automatically when visible (`--device auto|cuda|cpu`). CPU speed (2026-11-14): 4×256 net, batch 1024 ≈ 5.7 s/epoch on 8 threads.
+
 ### Tests
 
 `pytest -m "not slow"` (~5 s) or `pytest` (~25 s, includes full simulations and the numba-vs-scipy agreement test). `tests/test_generated_designs.py` checks every `data/raw/{valid,python,matlab}_*.csv` for the energy constraint.
