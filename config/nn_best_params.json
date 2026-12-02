@@ -1,0 +1,19 @@
+{
+  "params": {
+    "n_layers": 5,
+    "width": 256,
+    "activation": "relu",
+    "dropout": 0.04461294387231508,
+    "lr": 0.0018429795335376177,
+    "batch_size": 256,
+    "weight_decay": 1.4976651645595406e-06
+  },
+  "val_mse_log": 0.03901486877975602,
+  "trial": 39,
+  "study": "nn_v1",
+  "n_train": 100000,
+  "n_val": 20000,
+  "max_epochs": 40,
+  "data": "data/raw/python_seed42_n1000000.csv",
+  "updated": "2026-11-14T23:25:04"
+}
