@@ -1,0 +1,24 @@
+{
+  "data": null,
+  "split_seed": 42,
+  "models": ["linear_regression", "random_forest", "neural_network"],
+  "models_dir": null,
+  "splits_dir": null,
+  "workers": null,
+  "linear_regression": {
+    "poly_degree": 2,
+    "alphas": [0.0001, 0.001, 0.01, 0.1, 1, 10, 100, 1000, 10000]
+  },
+  "random_forest": {
+    "n_estimators": 100,
+    "max_features": 0.66,
+    "min_samples_leaf": 5,
+    "tune": false,
+    "tune_subset": 200000,
+    "grid": {"max_features": [0.33, 0.66, 1.0], "min_samples_leaf": [1, 5, 20]}
+  },
+  "neural_network": {
+    "epochs": 200,
+    "params": "config/nn_best_params.json"
+  }
+}

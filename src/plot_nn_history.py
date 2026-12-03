@@ -3,7 +3,7 @@ plot_nn_history.py -- Training/validation loss curves for a trained network run.
 
     python src/plot_nn_history.py --run nn_v1          # -> results/nn/nn_v1_training_curves.png
 
-Reads models/nn/<run>/history.csv (written every epoch by train_nn.py).
+Reads models/neural_network/<run>/history.csv (written every epoch by train_nn.py).
 """
 
 import argparse

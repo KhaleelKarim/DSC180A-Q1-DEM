@@ -2,17 +2,24 @@
 run.py -- Build script for the project.
 
     python run.py data          # simulate the dataset described in config/data.json
-    python run.py viz           # draw figures 00-05 described in config/viz.json
-    python run.py all           # data, then viz
+    python run.py viz           # draw the exploratory figures described in config/viz.json
+    python run.py features      # engineered features for the linear regression (config/features.json)
+    python run.py train         # train the 3 models on one shared split (config/train.json)
+    python run.py all           # data, viz, features, train
     python run.py clean         # delete the outputs named in the configs (asks first)
     python run.py clean all     # targets run in the order given
 
 Settings live in config/<target>.json. Paths in the configs are relative to the
 repository root, so this script can be run from any directory. A path left as
 null is filled in automatically:
-    data "out"     -> data/raw/<lang>_seed<seed>_n<n_samples>.csv
-    viz  "input"   -> whatever file the data target writes
-    viz  "out_dir" -> results/visualizations/<input file name without .csv>
+    data "out"         -> data/raw/<lang>_seed<seed>_n<n_samples>.csv
+    viz  "input"       -> whatever file the data target writes
+    viz  "out_dir"     -> results/visualizations/<input file name without .csv>
+    features "input"   -> whatever file the data target writes
+    features "out"     -> data/processed/<input name>_lr_features.parquet
+    train "data"       -> whatever file the data target writes
+    train "models_dir" -> models/          (each model goes to models/<model>/<data name>/)
+    train "splits_dir" -> data/processed/  (the shared train/val/test split file)
 """
 
 import argparse
@@ -24,15 +31,20 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-TARGETS = ["data", "viz", "all", "clean"]
-FIGURES = [
+TARGETS = ["data", "viz", "features", "train", "all", "clean"]
+ALL_STEPS = ["data", "viz", "features", "train"]
+FIGURES = sorted([             # everything the viz target writes (figure 06 needs OAT data; not built here)
     "00_preliminary_dataset_overview.png",
     "01_ke_distribution.png",
     "02_parameter_vs_ke_scatter.png",
     "03_correlation_heatmap.png",
     "04_design_space_bounds.png",
     "05_bounds_audit.png",
-]
+    "09_best_1pct_parameter_profiles.png",
+    "10_performance_categories.png",
+    "dataset_summary.txt",
+    "top_100_low_KE_designs.csv",
+])
 
 
 class BuildError(Exception):
@@ -81,6 +93,32 @@ def viz_out_dir(viz_cfg, data_cfg):
     return ROOT / "results" / "visualizations" / viz_input(viz_cfg, data_cfg).stem
 
 
+def features_input(feat_cfg, data_cfg):
+    """The CSV the features target reads."""
+    return repo_path(feat_cfg["input"]) if feat_cfg.get("input") else data_out(data_cfg)
+
+
+def features_out(feat_cfg, data_cfg):
+    """The Parquet file the features target writes."""
+    if feat_cfg.get("out"):
+        return repo_path(feat_cfg["out"])
+    from src.features import default_out
+    return default_out(features_input(feat_cfg, data_cfg))
+
+
+def train_data(train_cfg, data_cfg):
+    """The CSV every model trains on."""
+    return repo_path(train_cfg["data"]) if train_cfg.get("data") else data_out(data_cfg)
+
+
+def models_root(train_cfg):
+    return repo_path(train_cfg["models_dir"]) if train_cfg.get("models_dir") else ROOT / "models"
+
+
+def splits_dir(train_cfg):
+    return repo_path(train_cfg["splits_dir"]) if train_cfg.get("splits_dir") else ROOT / "data" / "processed"
+
+
 # ---------------------------------------------------------------------------
 # Targets
 # ---------------------------------------------------------------------------
@@ -125,26 +163,66 @@ def build_viz(cfg, data_cfg):
     make_figures(csv, viz_out_dir(cfg, data_cfg), include_oat=False)
 
 
-def clean(data_cfg, viz_cfg, assume_yes=False):
+def build_features(cfg, data_cfg):
+    csv, out = features_input(cfg, data_cfg), features_out(cfg, data_cfg)
+    if not csv.is_file():
+        raise BuildError(f"[features] Input data not found: {csv}\nRun `python run.py data` first.")
+    if out.is_file() and out.stat().st_mtime >= csv.stat().st_mtime:
+        print(f"[features] {rel(out)} is up to date, skipping.")
+        return
+    from src.features import build_features as make
+    make(csv, out)
+
+
+def build_train(cfg, data_cfg, feat_cfg):
+    csv = train_data(cfg, data_cfg)
+    if not csv.is_file():
+        raise BuildError(f"[train] Input data not found: {csv}\nRun `python run.py data` first.")
+    feats = features_out(feat_cfg, data_cfg)
+    from src.train_models import MODELS, is_trained, train_all
+    needs_lr = ("linear_regression" in cfg.get("models", MODELS)
+                and not is_trained("linear_regression", csv, models_root(cfg)))
+    if needs_lr and not feats.is_file():
+        raise BuildError(f"[train] Linear-regression features not found: {feats}\n"
+                         f"Run `python run.py features` first.")
+    try:
+        train_all(csv, cfg, feats, models_root(cfg), splits_dir(cfg))
+    except ValueError as err:
+        raise BuildError(f"[train] {err}")
+
+
+def clean(data_cfg, viz_cfg, feat_cfg, train_cfg, assume_yes=False):
+    import shutil
     from src.dataset import meta_path
+    from src.splits import splits_path
+    from src.train_models import MODELS, model_dir
     out = data_out(data_cfg)
     fig_dir = viz_out_dir(viz_cfg, data_cfg)
-    targets = [p for p in [out, meta_path(out)] + [fig_dir / f for f in FIGURES] if p.exists()]
-    if not targets:
+    csv = train_data(train_cfg, data_cfg)
+    files = [out, meta_path(out)] + [fig_dir / f for f in FIGURES] + [
+        features_out(feat_cfg, data_cfg),
+        splits_path(csv, train_cfg.get("split_seed", 42), splits_dir(train_cfg))]
+    files = [p for p in files if p.exists()]
+    dirs = [d for d in (model_dir(m, csv, models_root(train_cfg)) for m in MODELS) if d.is_dir()]
+    if not files and not dirs:
         print("[clean] Nothing to clean.")
         return
 
     print("[clean] This will delete:")
-    for p in targets:
+    for p in files:
         print(f"    {rel(p)}")
+    for d in dirs:
+        print(f"    {rel(d)}/  (trained model folder)")
     if not assume_yes and input("Delete these? [y/N] ").strip().lower() not in ("y", "yes"):
         print("[clean] Cancelled; nothing deleted.")
         return
-    for p in targets:
+    for p in files:
         p.unlink()
+    for d in dirs:
+        shutil.rmtree(d)
     if fig_dir.is_dir() and not any(fig_dir.iterdir()):
         fig_dir.rmdir()
-    print(f"[clean] Deleted {len(targets)} file(s).")
+    print(f"[clean] Deleted {len(files)} file(s) and {len(dirs)} model folder(s).")
 
 
 # ---------------------------------------------------------------------------
@@ -153,15 +231,16 @@ def clean(data_cfg, viz_cfg, assume_yes=False):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        description="Build the project's data and figures.",
-        epilog="Targets: data = simulate dataset, viz = draw figures 00-05, "
-               "all = data then viz, clean = delete those outputs.")
+        description="Build the project's data, figures, features and models.",
+        epilog="Targets: data = simulate dataset, viz = draw figures, features = linear-regression "
+               "features, train = train the 3 models, all = data viz features train, "
+               "clean = delete those outputs.")
     p.add_argument("targets", nargs="+", choices=TARGETS, metavar="target",
                    help="one or more of: " + ", ".join(TARGETS))
     p.add_argument("-y", "--yes", action="store_true",
                    help="don't ask for confirmation before `clean` deletes files")
     p.add_argument("--config-dir", default=ROOT / "config",
-                   help="folder holding data.json and viz.json (default: config/)")
+                   help="folder holding data/viz/features/train.json (default: config/)")
     return p.parse_args(argv)
 
 
@@ -169,17 +248,23 @@ def main(argv=None):
     args = parse_args(argv)
     steps = []
     for t in args.targets:
-        steps += ["data", "viz"] if t == "all" else [t]
+        steps += ALL_STEPS if t == "all" else [t]
+
+    def cfg(name):
+        return load_config(args.config_dir, name)
 
     try:
         for step in steps:
             if step == "data":
-                build_data(load_config(args.config_dir, "data"))
+                build_data(cfg("data"))
             elif step == "viz":
-                build_viz(load_config(args.config_dir, "viz"), load_config(args.config_dir, "data"))
+                build_viz(cfg("viz"), cfg("data"))
+            elif step == "features":
+                build_features(cfg("features"), cfg("data"))
+            elif step == "train":
+                build_train(cfg("train"), cfg("data"), cfg("features"))
             elif step == "clean":
-                clean(load_config(args.config_dir, "data"), load_config(args.config_dir, "viz"),
-                      assume_yes=args.yes)
+                clean(cfg("data"), cfg("viz"), cfg("features"), cfg("train"), assume_yes=args.yes)
     except BuildError as err:
         raise SystemExit(str(err))
 

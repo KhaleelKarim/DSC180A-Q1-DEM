@@ -99,12 +99,20 @@ The first four were provided by the professor. **Do not modify those four origin
 - `--designs FILE` (python only) re-runs exact designs from any CSV with `c2_A..c3_D` columns.
 - Writes a sidecar `<out>.meta.json` (one entry per batch: lang, seed/designs hash, n, git commit, versions, timing) and refuses to re-run the same lang+seed or designs file into the same CSV unless `--force`.
 
+### Build targets (`run.py`, decided 2026-12-02)
+
+`python run.py data | viz | features | train | all | clean`, configured by `config/{data,viz,features,train}.json`.
+- **Comparability protocol:** all 3 models (linear regression, random forest, NN) use one dataset (`train.json` → `data`; for real results `data/raw/python_seed42_n1000000.csv`) and one saved split `data/processed/splits_<csv stem>_seed42.npz` (`src/splits.py`, stratified by Category, 80/10/10). All learn log(KE_ratio) from the same 80% train rows. LR tunes Ridge alpha by 5-fold stratified CV on train; RF uses fixed params (`max_features=0.66`, `min_samples_leaf=5`, optional CV grid on a train subset); only the NN reads the val split. Test is scored once → `metrics.json` (same format for all 3, via `src/helper.py`): log scale MSE/R²/MALE/exp(MALE)/median symmetric accuracy (professor prefers log-space error; never MAPE of log values, which blows up at KE=1), raw scale MSE/R²/MAPE for comparison.
+- `features` (`src/features.py`): 8 coefficients + physics features (c2², c2·c3, bistability/energy margins, indicators, family mean/std/range) → `data/processed/<stem>_lr_features.parquet`. Only LR uses it; degree-2 polynomial terms of the 8 coefficients are added inside the LR pipeline.
+- `train` (`src/train_models.py`): outputs in `models/<model>/<csv stem>/`; skips a model once its `metrics.json` exists; NN delegates to `train_nn.py` and resumes if `last.pt` exists.
+- RF size (measured 2026-12-02, extrapolated to 800k train rows, 100 trees): leaf=5 ≈ 1.2 GB RAM / 0.4 GB file; leaf=1 ≈ 7.3 GB / 2 GB.
+
 ### Neural-network surrogate (`src/nn_common.py`, `tune_nn.py`, `train_nn.py`, `evaluate_nn.py`)
 
 MLP predicting `log(KE_ratio)` from the 8 coefficients; default data `data/raw/python_seed42_n1000000.csv`.
-- Fixed stratified 80/10/10 split saved once to `models/nn/splits_<csv stem>_seed42.npz`; all scripts reuse it.
-- `tune_nn.py`: Optuna on a train subset (default 100k rows), resumable SQLite study in `models/nn_tuning/`; best params → `config/nn_best_params.json`.
-- `train_nn.py --run NAME --epochs E [--resume]`: full train split, checkpoints (`last.pt`, `best.pt`, `history.csv`) in `models/nn/NAME/`, early stopping, clean stop on SIGINT/SIGTERM, then test-set eval → `metrics.json` via `src/helper.py`.
+- Uses the shared split from `src/splits.py` (`--splits-dir`, default `data/processed/`). Old checkpoints remember their own split folder.
+- `tune_nn.py`: Optuna on a train subset (default 100k rows), resumable SQLite study in `models/neural_network/tuning/`; best params → `config/nn_best_params.json`.
+- `train_nn.py --run NAME --epochs E [--resume]`: full train split, checkpoints (`last.pt`, `best.pt`, `history.csv`) in `models/neural_network/NAME/`, early stopping, clean stop on SIGINT/SIGTERM, then test-set eval → `metrics.json` via `src/helper.py`.
 - GPU used automatically when visible (`--device auto|cuda|cpu`). CPU speed (2026-11-14): 4×256 net, batch 1024 ≈ 5.7 s/epoch on 8 threads.
 
 ### Tests

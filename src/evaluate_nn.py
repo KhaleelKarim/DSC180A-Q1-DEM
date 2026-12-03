@@ -1,12 +1,12 @@
 """
 evaluate_nn.py -- Score a trained network on the held-out TEST split.
 
-    python src/evaluate_nn.py --run nn_v1             # uses models/nn/nn_v1/best.pt
+    python src/evaluate_nn.py --run nn_v1             # uses models/neural_network/nn_v1/best.pt
     python src/evaluate_nn.py --run nn_v1 --split val
 
-Prints the same report as the random-forest notebook (src/helper.py: MSE / R2 / MAPE,
-overall + het + het_excl_bist), on the log scale the network was trained on and on the raw
-KE_ratio scale, and saves it to models/nn/<run>/metrics.json (metrics_val.json for --split val).
+Prints the shared report (src/helper.py; log scale: MSE / R2 / MALE / median symmetric accuracy,
+raw scale: MSE / R2 / MAPE; overall + het + het_excl_bist) and saves it to
+models/neural_network/<run>/metrics.json (metrics_val.json for --split val).
 train_nn.py calls this automatically when training ends.
 """
 
@@ -36,23 +36,17 @@ def evaluate_run(run_dir, split="test", device="auto", df=None, checkpoint="best
     splits = nc.load_or_make_splits(df, data_csv, ckpt["split_seed"], nc.repo_path(ckpt["splits_dir"]))
     part = df.iloc[splits[split]]
 
-    # helper.evalute_model always compares against the "KE_ratio" column, so for the log-scale
-    # report hand it a copy where that column holds log values (same trick as the RF notebook).
-    log_metrics = evalute_model(nc.NNPredictor(model, scaler, device, log_scale=True),
-                                part.assign(KE_ratio=part[nc.TARGET]))
-    raw_metrics = evalute_model(nc.NNPredictor(model, scaler, device), part)
+    # NNPredictor returns KE_ratio; the helper computes both the log-scale and raw-scale metrics.
+    scores = evalute_model(nc.NNPredictor(model, scaler, device), part)
     metrics = {"split": split, "n_rows": len(part), "checkpoint": checkpoint,
-               "epoch": ckpt["epoch"], "log_scale": log_metrics, "raw_scale": raw_metrics}
+               "epoch": ckpt["epoch"], **scores}
 
     out = run_dir / ("metrics.json" if split == "test" else f"metrics_{split}.json")
     out.write_text(json.dumps(metrics, indent=2) + "\n")
     if verbose:
         print(f"\nEvaluating {nc.rel(run_dir / checkpoint)} (epoch {ckpt['epoch']}) "
               f"on {len(part):,} {split} rows")
-        print("##### LOG SCALE #####")
-        display_eval(log_metrics)
-        print("##### RAW SCALE #####")
-        display_eval(raw_metrics)
+        display_eval(scores)
         print(f"Saved to {nc.rel(out)}")
     return metrics
 

@@ -2,8 +2,8 @@
 Shared pieces for the neural-network surrogate (used by tune_nn.py, train_nn.py, evaluate_nn.py).
 
 Everything that must be *identical* between tuning, training and evaluation lives here:
-    - how the CSV is loaded (Category + log_KE_ratio columns, same rules as notebooks/random_forest.ipynb)
-    - the fixed train/val/test split (saved to disk once, reused by every script)
+    - how the CSV is loaded and the fixed train/val/test split (re-exported from src/splits.py,
+      which the linear regression and random forest share too)
     - feature/target scaling (Standardizer)
     - the network architecture (build_mlp)
     - device choice (GPU if available, else CPU)
@@ -25,13 +25,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.dataset import default_workers  # noqa: E402
-
-FEATURES = ["c2_A", "c2_B", "c2_C", "c2_D", "c3_A", "c3_B", "c3_C", "c3_D"]
-TARGET = "log_KE_ratio"          # the network learns log(KE_ratio); exp() turns predictions back
+# Data loading and the shared train/val/test split live in src/splits.py (no torch needed there);
+# re-exported here so the NN scripts can keep using nc.load_data, nc.load_or_make_splits, ...
+from src.splits import (FEATURES, SPLITS_DIR, TARGET, add_columns, load_data,  # noqa: E402,F401
+                        load_or_make_splits, make_splits, splits_path)
 
 DEFAULT_CSV = PROJECT_ROOT / "data" / "raw" / "python_seed42_n1000000.csv"
-NN_DIR = PROJECT_ROOT / "models" / "nn"                   # training runs + split files
-TUNING_DIR = PROJECT_ROOT / "models" / "nn_tuning"        # Optuna databases
+NN_DIR = PROJECT_ROOT / "models" / "neural_network"              # one folder per training run
+TUNING_DIR = PROJECT_ROOT / "models" / "neural_network" / "tuning"  # Optuna databases
 BEST_PARAMS = PROJECT_ROOT / "config" / "nn_best_params.json"
 
 ACTIVATIONS = {"relu": nn.ReLU, "silu": nn.SiLU, "gelu": nn.GELU, "tanh": nn.Tanh}
@@ -51,60 +52,6 @@ def rel(p):
     """Path for printing/storing: relative to the repo root when possible."""
     p = Path(p).resolve()
     return str(p.relative_to(PROJECT_ROOT)) if p.is_relative_to(PROJECT_ROOT) else str(p)
-
-
-# ---------------------------------------------------------------------------
-# Data
-# ---------------------------------------------------------------------------
-
-def add_columns(df):
-    """Add Category (het / het_excl_bist) and log_KE_ratio, exactly as the RF notebook does."""
-    excl_bist = np.ones(len(df), dtype=bool)
-    for fam in "ABCD":
-        excl_bist &= (df[f"c2_{fam}"] ** 2 <= 4 * df[f"c3_{fam}"]).to_numpy()
-    df["Category"] = np.where(excl_bist, "het_excl_bist", "het")
-    df[TARGET] = np.log(df["KE_ratio"])
-    return df
-
-
-def load_data(csv=DEFAULT_CSV):
-    """Read a simulation CSV and add the derived columns. Rows with a failed run (NaN) are an error."""
-    df = pd.read_csv(csv, engine="pyarrow")
-    if df["KE_ratio"].isna().any() or (df["KE_ratio"] <= 0).any():
-        raise ValueError(f"{csv} has NaN or non-positive KE_ratio values; clean them first.")
-    return add_columns(df)
-
-
-def make_splits(df, seed=42, val_frac=0.1, test_frac=0.1):
-    """Stratified (by Category) train/val/test split. Returns row positions for each part."""
-    from sklearn.model_selection import train_test_split
-    idx = np.arange(len(df))
-    strat = df["Category"].to_numpy()
-    train_val, test = train_test_split(idx, test_size=test_frac, stratify=strat, random_state=seed)
-    train, val = train_test_split(train_val, test_size=val_frac / (1 - test_frac),
-                                  stratify=strat[train_val], random_state=seed)
-    return {"train": np.sort(train), "val": np.sort(val), "test": np.sort(test)}
-
-
-def splits_path(csv, seed=42, root=NN_DIR):
-    return Path(root) / f"splits_{Path(csv).stem}_seed{seed}.npz"
-
-
-def load_or_make_splits(df, csv, seed=42, root=NN_DIR):
-    """Load the saved split for this CSV+seed, or create and save it the first time.
-    Saving it guarantees tuning, training and evaluation all agree on which rows are test rows."""
-    path = splits_path(csv, seed, root)
-    if path.exists():
-        z = np.load(path)
-        if int(z["n_rows"]) != len(df):
-            raise ValueError(f"{path} was made for {int(z['n_rows'])} rows but the CSV has {len(df)}. "
-                             f"Delete the split file if the CSV really changed.")
-        return {k: z[k] for k in ("train", "val", "test")}
-    splits = make_splits(df, seed)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, n_rows=len(df), **splits)
-    print(f"Saved new train/val/test split to {rel(path)}", flush=True)
-    return splits
 
 
 # ---------------------------------------------------------------------------
