@@ -2,14 +2,14 @@
 train_nn.py -- Train the KE_ratio network on the full training split, for many epochs.
 
     python src/train_nn.py --run nn_v1 --epochs 200
-    nohup python src/train_nn.py --run nn_v1 --epochs 200 > models/nn/nn_v1.log 2>&1 &   # background
-    tail -f models/nn/nn_v1.log                                                          # watch it
+    nohup python src/train_nn.py --run nn_v1 --epochs 200 > models/neural_network/nn_v1.log 2>&1 &   # background
+    tail -f models/neural_network/nn_v1.log                                                          # watch it
     python src/train_nn.py --run nn_v1 --epochs 200 --resume       # continue after a crash / pod restart
 
 Architecture and optimizer settings come from config/nn_best_params.json (written by tune_nn.py),
 or from --params FILE. One "epoch" = one pass over all ~800k training rows.
 
-Every epoch, models/nn/<run>/ gets:
+Every epoch, models/neural_network/<run>/ gets:
     last.pt       everything needed to resume (model, optimizer, LR schedule, RNG, history)
     best.pt       the model with the lowest validation loss so far
     history.csv   epoch, train/val MSE (log space), learning rate, seconds
@@ -51,9 +51,9 @@ def _request_stop(signum, frame):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="Train the KE_ratio MLP for many epochs, with checkpoints.")
-    p.add_argument("--run", required=True, help="run name -> models/nn/<run>/")
+    p.add_argument("--run", required=True, help="run name -> models/neural_network/<run>/")
     p.add_argument("--epochs", type=int, default=200, help="total epochs (default 200)")
-    p.add_argument("--resume", action="store_true", help="continue from models/nn/<run>/last.pt")
+    p.add_argument("--resume", action="store_true", help="continue from models/neural_network/<run>/last.pt")
     p.add_argument("--params", type=nc.repo_path, default=nc.BEST_PARAMS,
                    help="params JSON (default config/nn_best_params.json; ignored with --resume)")
     p.add_argument("--data", type=nc.repo_path, default=nc.DEFAULT_CSV, help="simulation CSV")
@@ -64,6 +64,8 @@ def parse_args(argv=None):
     p.add_argument("--seed", type=int, default=42, help="split seed and training seed")
     p.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
     p.add_argument("--runs-dir", type=nc.repo_path, default=nc.NN_DIR)
+    p.add_argument("--splits-dir", type=nc.repo_path, default=nc.SPLITS_DIR,
+                   help="where the shared train/val/test split file lives (default data/processed/)")
     p.add_argument("--no-eval", action="store_true", help="skip the test-set evaluation at the end")
     return p.parse_args(argv)
 
@@ -86,7 +88,8 @@ def main(argv=None):
     data_csv = nc.repo_path(ckpt["data"]) if ckpt else args.data
     split_seed = ckpt["split_seed"] if ckpt else args.seed
     df = nc.load_data(data_csv)
-    splits = nc.load_or_make_splits(df, data_csv, split_seed, args.runs_dir)
+    splits_dir = nc.repo_path(ckpt["splits_dir"]) if ckpt else args.splits_dir
+    splits = nc.load_or_make_splits(df, data_csv, split_seed, splits_dir)
     train_df, val_df = df.iloc[splits["train"]], df.iloc[splits["val"]]
 
     # ---- build or restore everything ------------------------------------------------------------
@@ -140,7 +143,7 @@ def main(argv=None):
             torch_rng_state=torch.get_rng_state(),
             cuda_rng_state=torch.cuda.get_rng_state() if device.type == "cuda" else None,
             history=history, best_val=best_val, best_epoch=best_epoch,
-            data=nc.rel(data_csv), split_seed=split_seed, splits_dir=nc.rel(args.runs_dir),
+            data=nc.rel(data_csv), split_seed=split_seed, splits_dir=nc.rel(splits_dir),
         )
 
     # ---- the epoch loop ---------------------------------------------------------------------------

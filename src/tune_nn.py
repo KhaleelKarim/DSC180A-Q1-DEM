@@ -3,13 +3,13 @@ tune_nn.py -- Hyperparameter search for the KE_ratio neural network (Optuna).
 
     python src/tune_nn.py                                   # defaults below
     python src/tune_nn.py --n-train 100000 --trials 60 --max-epochs 40 --study nn_v1
-    nohup python src/tune_nn.py --study nn_v1 > models/nn_tuning/nn_v1.log 2>&1 &   # background
+    nohup python src/tune_nn.py --study nn_v1 > models/neural_network/tuning/nn_v1.log 2>&1 &   # background
 
 Each "trial" trains one candidate network (layers, width, learning rate, ...) on a random
 subset of the TRAIN split and scores it on a subset of the VAL split. Test rows are never used.
 Bad trials are stopped early (pruned) once they fall behind the median trial.
 
-Progress is stored in models/nn_tuning/<study>.db, so re-running the same command resumes
+Progress is stored in models/neural_network/tuning/<study>.db, so re-running the same command resumes
 the search; --trials is the TOTAL number of finished trials wanted, not "this many more".
 After every trial the best settings so far are written to config/nn_best_params.json,
 which train_nn.py reads.
@@ -111,7 +111,7 @@ def parse_args(argv=None):
     p.add_argument("--seed", type=int, default=42, help="split seed and subset/model seed")
     p.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
     p.add_argument("--storage-dir", type=nc.repo_path, default=nc.TUNING_DIR)
-    p.add_argument("--splits-dir", type=nc.repo_path, default=nc.NN_DIR)
+    p.add_argument("--splits-dir", type=nc.repo_path, default=nc.SPLITS_DIR)
     p.add_argument("--params-out", type=nc.repo_path, default=nc.BEST_PARAMS)
     return p.parse_args(argv)
 

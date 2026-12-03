@@ -114,7 +114,7 @@ def test_training_lowers_loss_and_predictor_works(fake_csv):
 def _train(fake_csv, params_file, runs_dir, run, epochs, *extra):
     train_nn.main(["--run", run, "--epochs", str(epochs), "--data", str(fake_csv),
                    "--params", str(params_file), "--runs-dir", str(runs_dir),
-                   "--device", "cpu", *extra])
+                   "--splits-dir", str(runs_dir / "splits"), "--device", "cpu", *extra])
 
 
 def test_train_writes_outputs_and_metrics(fake_csv, params_file, tmp_path):
@@ -176,4 +176,5 @@ def test_tune_writes_params_and_resumes(fake_csv, tmp_path):
 
     # the tuned params file is directly usable by train_nn
     train_nn.main(["--run", "from_tune", "--epochs", "1", "--data", str(fake_csv), "--params", str(out),
-                   "--runs-dir", str(tmp_path / "splits"), "--device", "cpu", "--no-eval"])
+                   "--runs-dir", str(tmp_path / "splits"), "--splits-dir", str(tmp_path / "splits"),
+                   "--device", "cpu", "--no-eval"])

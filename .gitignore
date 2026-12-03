@@ -20,8 +20,25 @@ slprj/
 Thumbs.db
 *.swp
 
-# Data
-data/raw/*
+# Personal Claude Code settings
+.claude/settings.local.json
 
-# Trained models (large binaries)
-models/*
+# Data: generated, never tracked (except small reference files)
+data/raw/*
+!data/raw/matlab_uniform_5000.csv
+data/processed/*
+data/interim/*
+!data/*/.gitkeep
+
+# Trained models, checkpoints, Optuna databases (large binaries)
+models/
+*.joblib
+*.pt
+*.db
+
+# Logs
+*.log
+
+# Large per-row result tables (metric summaries and figures stay tracked)
+results/**/*predictions.csv
+results/**/split_assignments.csv
