@@ -1,7 +1,7 @@
 {
   "data": null,
   "split_seed": 42,
-  "models": ["linear_regression", "random_forest", "neural_network"],
+  "models": ["linear_regression_coeffs", "linear_regression", "random_forest", "neural_network"],
   "models_dir": null,
   "splits_dir": null,
   "workers": null,

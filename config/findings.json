@@ -1,0 +1,15 @@
+{
+  "out_dir": null,
+  "cache_dir": null,
+  "workers": null,
+  "low_ke_threshold": 0.03,
+  "sobol": {
+    "n_base": 10000,
+    "seed": 2026,
+    "n_bootstrap": 500
+  },
+  "pdp": {
+    "n_bins": 25,
+    "min_count": 50
+  }
+}

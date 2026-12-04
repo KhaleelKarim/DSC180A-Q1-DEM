@@ -26,7 +26,7 @@ def _fake_ke(c2, c3):
 
 @pytest.fixture
 def configs(tmp_path):
-    """Write all four configs into tmp_path/config (every output inside tmp_path);
+    """Write all five configs into tmp_path/config (every output inside tmp_path);
     return (config_dir, csv, fig_dir). Training is off (models: []) unless a test turns it on."""
     config_dir = tmp_path / "config"
     config_dir.mkdir()
@@ -36,6 +36,8 @@ def configs(tmp_path):
     (config_dir / "features.json").write_text(json.dumps(
         {"input": None, "out": str(tmp_path / "processed" / "d_lr_features.parquet")}))
     write_train_config(config_dir, tmp_path, models=[])
+    (config_dir / "findings.json").write_text(json.dumps(
+        {"out_dir": str(tmp_path / "findings"), "cache_dir": str(tmp_path / "findings_cache")}))
     return config_dir, csv, fig_dir
 
 
@@ -91,7 +93,8 @@ def test_all_then_clean(configs, fake_python_run, tmp_path):
     config_dir, csv, fig_dir = configs
     keep = csv.parent / "keep_me.csv"           # an unrelated file next to the data
 
-    build(config_dir, "all")
+    assert run.ALL_STEPS == ["data", "viz", "features", "train", "findings"]
+    build(config_dir, *run.ALL_STEPS[:-1])     # findings needs trained models (covered by manual runs)
     keep.write_text("x\n")
     assert sorted(p.name for p in fig_dir.iterdir()) == run.FIGURES
     assert ds.meta_path(csv).exists()

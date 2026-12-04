@@ -1,5 +1,5 @@
 """
-train_models.py -- Train the three KE_ratio models on ONE shared split (the `train` target).
+train_models.py -- Train the KE_ratio models on ONE shared split (the `train` target).
 
     python run.py train          # settings in config/train.json
 
@@ -7,6 +7,7 @@ Comparability protocol (see README):
     * One dataset, one saved split (src/splits.py): stratified by Category, 80% train / 10% val / 10% test.
     * Every model learns log(KE_ratio) from the SAME 80% train rows.
     * Hyperparameters are picked without the test set:
+        linear_regression_coeffs  baseline: ordinary least squares on the 8 coefficients only (nothing to tune)
         linear_regression  5-fold stratified cross-validation on train, over the Ridge alpha grid
         random_forest      fixed params from config (or, with "tune": true, a 3-fold CV grid on a train subset)
         neural_network     the 10% val split (early stopping, LR schedule, best checkpoint; tuning done earlier)
@@ -35,7 +36,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.splits import FEATURES, SPLITS_DIR, TARGET, load_data, load_or_make_splits  # noqa: E402
 from src.splits import _rel as rel  # noqa: E402
 
-MODELS = ["linear_regression", "random_forest", "neural_network"]
+MODELS = ["linear_regression_coeffs", "linear_regression", "random_forest", "neural_network"]
 MODELS_DIR = PROJECT_ROOT / "models"
 
 
@@ -126,6 +127,37 @@ def print_metrics(name, metrics):
         print(f"    {group:18s} log: R2 {log['r2']:.4f}  MALE {log['male']:.4f} "
               f"(x{log['male_factor']:.3f})  MSA {log['median_symmetric_accuracy']:.1f}%   "
               f"| raw: R2 {raw['r2']:.4f}  MAPE {100 * raw['mape']:.1f}%")
+
+
+# ---------------------------------------------------------------------------
+# Baseline: plain linear regression on the 8 coefficients only
+# ---------------------------------------------------------------------------
+
+def train_linear_regression_coeffs(df, splits, cfg, out_dir):
+    """Ordinary least squares, log(KE_ratio) ~ c2_A..c3_D. No engineered features, no tuning:
+    the simplest possible reference point for the other models."""
+    import joblib
+    from sklearn.linear_model import LinearRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    train, test = df.iloc[splits["train"]], df.iloc[splits["test"]]
+    # Scaling doesn't change OLS predictions; it only makes the coefficients comparable in size.
+    model = Pipeline([("scale", StandardScaler()), ("ols", LinearRegression())])
+    print(f"[train] linear_regression_coeffs: OLS on the {len(FEATURES)} coefficients, "
+          f"{len(train):,} train rows", flush=True)
+    t0 = time.time()
+    model.fit(train[FEATURES], train[TARGET])
+    seconds = time.time() - t0
+
+    joblib.dump(model, out_dir / "model.joblib")
+    coefs = dict(zip(FEATURES, model.named_steps["ols"].coef_.tolist()))
+    pd.DataFrame({"feature": FEATURES, "standardized_coef": list(coefs.values())}).to_csv(
+        out_dir / "coefficients.csv", index=False)
+    metrics = test_metrics(model, test, FEATURES, "linear_regression_coeffs")
+    info = {"intercept": float(model.named_steps["ols"].intercept_),
+            "standardized_coefs": coefs, "fit_seconds": round(seconds, 1)}
+    return model, metrics, info
 
 
 # ---------------------------------------------------------------------------
@@ -304,11 +336,13 @@ def train_all(csv, cfg, features_path, models_root=MODELS_DIR, splits_dir=SPLITS
                 raise ValueError(f"{features_path} was not built from {csv}. Re-run `python run.py features`.")
             _, metrics, info = train_linear_regression(feats, splits, cfg[name], out_dir, seed, workers)
             info["features_file"] = rel(features_path)
+        elif name == "linear_regression_coeffs":
+            _, metrics, info = train_linear_regression_coeffs(df, splits, cfg.get(name, {}), out_dir)
         else:
             _, metrics, info = train_random_forest(df, splits, cfg[name], out_dir, seed, workers)
 
         write_json(out_dir / "config.json", {
-            "model": name, "data": rel(csv), "split_seed": seed, "settings": cfg[name],
+            "model": name, "data": rel(csv), "split_seed": seed, "settings": cfg.get(name, {}),
             "n_train": len(splits["train"]), "n_test": len(splits["test"]),
             "trained": datetime.now().isoformat(timespec="seconds"), **info})
         write_json(out_dir / "metrics.json", metrics)       # written last: marks the model as done

@@ -4,8 +4,9 @@ run.py -- Build script for the project.
     python run.py data          # simulate the dataset described in config/data.json
     python run.py viz           # draw the exploratory figures described in config/viz.json
     python run.py features      # engineered features for the linear regression (config/features.json)
-    python run.py train         # train the 3 models on one shared split (config/train.json)
-    python run.py all           # data, viz, features, train
+    python run.py train         # train every model in config/train.json on one shared split (config/train.json)
+    python run.py findings      # model-vs-simulator analysis plots (config/findings.json)
+    python run.py all           # data, viz, features, train, findings
     python run.py clean         # delete the outputs named in the configs (asks first)
     python run.py clean all     # targets run in the order given
 
@@ -20,6 +21,8 @@ null is filled in automatically:
     train "data"       -> whatever file the data target writes
     train "models_dir" -> models/          (each model goes to models/<model>/<data name>/)
     train "splits_dir" -> data/processed/  (the shared train/val/test split file)
+    findings "out_dir"   -> results/model_performance_plots/   (uses the train target's data/models/split)
+    findings "cache_dir" -> data/processed/findings/   (model predictions + the Sobol simulations)
 """
 
 import argparse
@@ -31,8 +34,8 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-TARGETS = ["data", "viz", "features", "train", "all", "clean"]
-ALL_STEPS = ["data", "viz", "features", "train"]
+TARGETS = ["data", "viz", "features", "train", "findings", "all", "clean"]
+ALL_STEPS = ["data", "viz", "features", "train", "findings"]
 FIGURES = sorted([             # everything the viz target writes (figure 06 needs OAT data; not built here)
     "00_preliminary_dataset_overview.png",
     "01_ke_distribution.png",
@@ -191,7 +194,37 @@ def build_train(cfg, data_cfg, feat_cfg):
         raise BuildError(f"[train] {err}")
 
 
-def clean(data_cfg, viz_cfg, feat_cfg, train_cfg, assume_yes=False):
+def findings_out_dir(cfg):
+    return repo_path(cfg["out_dir"]) if cfg.get("out_dir") else ROOT / "results" / "model_performance_plots"
+
+
+def findings_cache_dir(cfg):
+    return repo_path(cfg["cache_dir"]) if cfg.get("cache_dir") else ROOT / "data" / "processed" / "findings"
+
+
+def findings_caches(cfg, train_cfg, data_cfg):
+    """Files the findings target caches: model predictions and the Sobol simulations."""
+    from src.findings import sobol_csv_name
+    s = cfg.get("sobol", {})
+    stem = sobol_csv_name(s.get("seed", 2026), s.get("n_base", 10000))
+    d = findings_cache_dir(cfg)
+    return [d / f"{train_data(train_cfg, data_cfg).stem}_predictions.parquet", d / stem, d / f"{stem}.partial"]
+
+
+def build_findings(cfg, train_cfg, data_cfg):
+    csv = train_data(train_cfg, data_cfg)
+    if not csv.is_file():
+        raise BuildError(f"[findings] Input data not found: {csv}\nRun `python run.py data` first.")
+    from src.findings import run_findings
+    print(f"[findings] Analysing models trained on {csv.name}")
+    try:
+        run_findings(csv, {**cfg, "split_seed": train_cfg.get("split_seed", 42)}, models_root(train_cfg),
+                     splits_dir(train_cfg), findings_out_dir(cfg), findings_cache_dir(cfg))
+    except (FileNotFoundError, ValueError) as err:
+        raise BuildError(f"[findings] {err}")
+
+
+def clean(data_cfg, viz_cfg, feat_cfg, train_cfg, find_cfg, assume_yes=False):
     import shutil
     from src.dataset import meta_path
     from src.splits import splits_path
@@ -202,6 +235,8 @@ def clean(data_cfg, viz_cfg, feat_cfg, train_cfg, assume_yes=False):
     files = [out, meta_path(out)] + [fig_dir / f for f in FIGURES] + [
         features_out(feat_cfg, data_cfg),
         splits_path(csv, train_cfg.get("split_seed", 42), splits_dir(train_cfg))]
+    from src.findings import FIGURES as FINDINGS
+    files += [findings_out_dir(find_cfg) / f for f in FINDINGS] + findings_caches(find_cfg, train_cfg, data_cfg)
     files = [p for p in files if p.exists()]
     dirs = [d for d in (model_dir(m, csv, models_root(train_cfg)) for m in MODELS) if d.is_dir()]
     if not files and not dirs:
@@ -233,14 +268,15 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="Build the project's data, figures, features and models.",
         epilog="Targets: data = simulate dataset, viz = draw figures, features = linear-regression "
-               "features, train = train the 3 models, all = data viz features train, "
+               "features, train = train the models (already-trained ones are skipped), findings = model-vs-simulator "
+               "analysis plots, all = data viz features train findings, "
                "clean = delete those outputs.")
     p.add_argument("targets", nargs="+", choices=TARGETS, metavar="target",
                    help="one or more of: " + ", ".join(TARGETS))
     p.add_argument("-y", "--yes", action="store_true",
                    help="don't ask for confirmation before `clean` deletes files")
     p.add_argument("--config-dir", default=ROOT / "config",
-                   help="folder holding data/viz/features/train.json (default: config/)")
+                   help="folder holding data/viz/features/train/findings.json (default: config/)")
     return p.parse_args(argv)
 
 
@@ -263,8 +299,11 @@ def main(argv=None):
                 build_features(cfg("features"), cfg("data"))
             elif step == "train":
                 build_train(cfg("train"), cfg("data"), cfg("features"))
+            elif step == "findings":
+                build_findings(cfg("findings"), cfg("train"), cfg("data"))
             elif step == "clean":
-                clean(cfg("data"), cfg("viz"), cfg("features"), cfg("train"), assume_yes=args.yes)
+                clean(cfg("data"), cfg("viz"), cfg("features"), cfg("train"), cfg("findings"),
+                      assume_yes=args.yes)
     except BuildError as err:
         raise SystemExit(str(err))
 

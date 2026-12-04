@@ -1,0 +1,13 @@
+Dataset: python_seed42_n1000000.csv
+Total designs: 1,000,000
+Valid designs: 1,000,000
+Admissible designs: 1,000,000
+Median KE ratio: 0.512065
+Mean KE ratio: 0.631794
+Minimum KE ratio: 0.007725
+Best 1% cutoff: 0.039650
+KE < 0.03: 3,589
+KE < 0.1: 97,481
+KE < 1: 773,848
+Visualization scatter sample size: 20,000
+Scatter plots are observational, not controlled sensitivity analyses.

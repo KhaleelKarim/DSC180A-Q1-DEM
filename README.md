@@ -51,7 +51,8 @@ python run.py all
 | `python run.py viz` | Draws the exploratory figures from the dataset in `config/viz.json` | `results/visualizations/<dataset name>/` |
 | `python run.py features` | Builds the engineered features for the linear regression (`config/features.json`) | `data/processed/<dataset name>_lr_features.parquet` |
 | `python run.py train` | Trains linear regression, random forest and neural network on one shared split (`config/train.json`) | `models/<model>/<dataset name>/` (+ split file in `data/processed/`) |
-| `python run.py all` | `data`, `viz`, `features`, `train` | all of the above |
+| `python run.py findings` | Model-vs-simulator analysis: predicted vs actual, grouped Sobol indices, 2-D PDPs per family (`config/findings.json`). Runs 60k extra simulations once for Sobol (~6 min, cached) | `results/model_performance_plots/` |
+| `python run.py all` | `data`, `viz`, `features`, `train`, `findings` | all of the above |
 | `python run.py clean` | Lists the outputs above (including trained model folders) and asks before deleting them | — |
 
 For example, `"seed": 50` and `"n_samples": 100` produce `data/raw/python_seed50_n100.csv` and figures in
@@ -72,14 +73,15 @@ and then change the config, `data` refuses to mix old and new data: run `python 
 `features` skips when its Parquet file is newer than the dataset. `train` skips every model whose folder already has
 a `metrics.json`. An interrupted neural-network run resumes from its last checkpoint.
 
-### How the three models are trained (and why they are comparable)
+### How the models are trained (and why they are comparable)
 
-All three models use the **same dataset** (`config/train.json` → `data`) and the **same saved split**,
+All models use the **same dataset** (`config/train.json` → `data`) and the **same saved split**,
 `data/processed/splits_<dataset>_seed42.npz`. The split is stratified by Category, so the mix of bistable and
 non-bistable designs is the same in every part.
 
 | Model | Inputs | Trained on | How settings are chosen |
 |---|---|---|---|
+| Linear regression, coefficients only (baseline; `linear_regression_coeffs`) | 8 coefficients | train (80%) | Nothing to tune (ordinary least squares) |
 | Linear regression (Ridge) | 8 coefficients + physics features + their degree-2 terms | train (80%) | 5-fold cross-validation on train over Ridge `alpha` |
 | Random forest | 8 coefficients | train (80%) | Fixed settings in the config (`"tune": true` runs a 3-fold CV grid on a train subset) |
 | Neural network | 8 coefficients | train (80%) | Validation split (10%): early stopping, learning-rate schedule, best checkpoint |
@@ -164,7 +166,8 @@ src/
   visualize_data.py        exploratory figures (called by `run.py viz`)
   features.py              linear-regression features (called by `run.py features`)
   splits.py                loading a dataset + the shared train/val/test split
-  train_models.py          trains the 3 models (called by `run.py train`)
+  train_models.py          trains the models (called by `run.py train`)
+  findings.py              model-vs-simulator analysis plots (called by `run.py findings`)
   helper.py                shared evaluation (MSE / R2 / MAPE by group)
   nn_common.py, train_nn.py, tune_nn.py, evaluate_nn.py, plot_nn_*.py   neural-network scripts
   ...                      OAT (one-at-a-time sensitivity) helper scripts
