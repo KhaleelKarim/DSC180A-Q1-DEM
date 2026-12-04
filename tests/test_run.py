@@ -37,7 +37,8 @@ def configs(tmp_path):
         {"input": None, "out": str(tmp_path / "processed" / "d_lr_features.parquet")}))
     write_train_config(config_dir, tmp_path, models=[])
     (config_dir / "findings.json").write_text(json.dumps(
-        {"out_dir": str(tmp_path / "findings"), "cache_dir": str(tmp_path / "findings_cache")}))
+        {"out_dir": str(tmp_path / "findings"), "interpretation_out_dir": str(tmp_path / "interpretation"),
+         "cache_dir": str(tmp_path / "findings_cache")}))
     return config_dir, csv, fig_dir
 
 

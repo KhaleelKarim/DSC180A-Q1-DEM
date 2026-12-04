@@ -1,5 +1,6 @@
 {
   "out_dir": null,
+  "interpretation_out_dir": null,
   "cache_dir": null,
   "workers": null,
   "low_ke_threshold": 0.03,
@@ -11,5 +12,17 @@
   "pdp": {
     "n_bins": 25,
     "min_count": 50
+  },
+  "interpretation": {
+    "arrow_bins": 12,
+    "n_validate": 200,
+    "fd_step": 0.01,
+    "fd_steps": [
+      0.001,
+      0.003,
+      0.01,
+      0.03
+    ],
+    "seed": 7
   }
 }

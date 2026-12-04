@@ -191,16 +191,17 @@ def as_frame(c2, c3):
     return pd.DataFrame(np.hstack([c2, c3]), columns=FEATURES)
 
 
-def simulate_sobol(c2, c3, out, workers, chunk=5000):
-    """Run the simulator on the Sobol designs. Resumable: completed chunks are kept in <out>.partial."""
+def simulate_cached(c2, c3, out, workers, label="Sobol", chunk=5000):
+    """Run the simulator on given designs, cached in `out`. Resumable: finished chunks are kept
+    in <out>.partial. Returns the KE ratios in design order."""
     from simulation.python_simulation.generate_data import generate_data
     out = Path(out)
     if out.is_file():
         done = pd.read_csv(out)
         if len(done) == len(c2) and np.allclose(done[FEATURES].to_numpy(), np.hstack([c2, c3])):
-            print(f"[findings] Using cached Sobol simulations {rel(out)}")
+            print(f"[findings] Using cached {label} simulations {rel(out)}")
             return done["KE_ratio"].to_numpy()
-        raise ValueError(f"{rel(out)} doesn't match the Sobol designs in config/findings.json. "
+        raise ValueError(f"{rel(out)} doesn't match the {label} designs in config/findings.json. "
                          f"Delete it (or `python run.py clean`) and run again.")
 
     partial = out.with_name(out.name + ".partial")
@@ -212,16 +213,16 @@ def simulate_sobol(c2, c3, out, workers, chunk=5000):
             raise ValueError(f"{rel(partial)} is from different designs; delete it and run again.")
         done.iloc[:start].to_csv(partial, index=False, float_format="%.17g")
         if start:
-            print(f"[findings] Resuming Sobol simulations at design {start:,}")
+            print(f"[findings] Resuming {label} simulations at design {start:,}")
     n = len(c2)
-    print(f"[findings] Simulating {n - start:,} Sobol designs on {workers} workers "
+    print(f"[findings] Simulating {n - start:,} {label} designs on {workers} workers "
           f"(about {(n - start) * 0.03 / workers / 60:.0f} min)", flush=True)
     t0 = time.time()
     for s in range(start, n, chunk):
         e = min(s + chunk, n)
         result = generate_data(c2[s:e], c3[s:e], partial, workers=workers, verbose=False)
         if result["n_failed"]:
-            raise RuntimeError(f"{result['n_failed']} Sobol simulations failed (rows {s}-{e}).")
+            raise RuntimeError(f"{result['n_failed']} {label} simulations failed (rows {s}-{e}).")
         print(f"[findings]     {e:,}/{n:,} designs  ({time.time() - t0:.0f} s)", flush=True)
     partial.rename(out)
     return pd.read_csv(out)["KE_ratio"].to_numpy()
@@ -384,7 +385,7 @@ def run_findings(csv, cfg, models_root, splits_dir=SPLITS_DIR, out_dir=OUT_DIR, 
     n_base, s_seed, n_boot = int(s.get("n_base", 10_000)), int(s.get("seed", 2026)), int(s.get("n_bootstrap", 500))
     c2, c3 = sobol_designs(n_base, s_seed)
     sobol_csv = cache_dir / sobol_csv_name(s_seed, n_base)
-    f_sim = np.log(simulate_sobol(c2, c3, sobol_csv, workers))
+    f_sim = np.log(simulate_cached(c2, c3, sobol_csv, workers))
     designs = as_frame(c2, c3)
     outputs = {"simulator": f_sim, **{m: np.asarray(p(designs), float) for m, p in predictors.items()}}
     table = pd.concat([sobol_indices(v, n_base, n_boot, s_seed).assign(model=m)
@@ -397,7 +398,7 @@ def run_findings(csv, cfg, models_root, splits_dir=SPLITS_DIR, out_dir=OUT_DIR, 
     table["S1_given_data"] = [check[f] if m == "simulator" else np.nan
                               for m, f in zip(table["model"], table["family"])]
     table = table[["model", "family", "S1", "S1_lo", "S1_hi", "ST", "ST_lo", "ST_hi", "S1_given_data"]]
-    table.to_csv(out_dir / "sobol_indices.csv", index=False)
+    table.round(6).to_csv(out_dir / "sobol_indices.csv", index=False)   # rounding hides last-bit noise from parallel RF
     out = out_dir / FIGURES[1]
     plot_sobol(table, out, n_base)
     print(f"[findings] Saved {rel(out)}")

@@ -51,7 +51,7 @@ python run.py all
 | `python run.py viz` | Draws the exploratory figures from the dataset in `config/viz.json` | `results/visualizations/<dataset name>/` |
 | `python run.py features` | Builds the engineered features for the linear regression (`config/features.json`) | `data/processed/<dataset name>_lr_features.parquet` |
 | `python run.py train` | Trains linear regression, random forest and neural network on one shared split (`config/train.json`) | `models/<model>/<dataset name>/` (+ split file in `data/processed/`) |
-| `python run.py findings` | Model-vs-simulator analysis: predicted vs actual, grouped Sobol indices, 2-D PDPs per family (`config/findings.json`). Runs 60k extra simulations once for Sobol (~6 min, cached) | `results/model_performance_plots/` |
+| `python run.py findings` | Model-vs-simulator analysis: predicted vs actual, grouped Sobol indices, 2-D PDPs per family; then per-model interpretation: linear regression coefficients + CIs, random-forest split-value histograms, neural-network gradient maps checked against simulator finite differences (`config/findings.json`). Runs ~73k extra simulations once (~7 min, cached) | `results/model_performance_plots/`, `results/model_interpretation/` |
 | `python run.py all` | `data`, `viz`, `features`, `train`, `findings` | all of the above |
 | `python run.py clean` | Lists the outputs above (including trained model folders) and asks before deleting them | — |
 
@@ -168,6 +168,7 @@ src/
   splits.py                loading a dataset + the shared train/val/test split
   train_models.py          trains the models (called by `run.py train`)
   findings.py              model-vs-simulator analysis plots (called by `run.py findings`)
+  interpretation.py        per-model interpretation plots (called by `run.py findings`)
   helper.py                shared evaluation (MSE / R2 / MAPE by group)
   nn_common.py, train_nn.py, tune_nn.py, evaluate_nn.py, plot_nn_*.py   neural-network scripts
   ...                      OAT (one-at-a-time sensitivity) helper scripts

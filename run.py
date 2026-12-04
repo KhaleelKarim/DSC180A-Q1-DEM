@@ -5,7 +5,7 @@ run.py -- Build script for the project.
     python run.py viz           # draw the exploratory figures described in config/viz.json
     python run.py features      # engineered features for the linear regression (config/features.json)
     python run.py train         # train every model in config/train.json on one shared split (config/train.json)
-    python run.py findings      # model-vs-simulator analysis plots (config/findings.json)
+    python run.py findings      # model-vs-simulator plots + per-model interpretation (config/findings.json)
     python run.py all           # data, viz, features, train, findings
     python run.py clean         # delete the outputs named in the configs (asks first)
     python run.py clean all     # targets run in the order given
@@ -22,7 +22,8 @@ null is filled in automatically:
     train "models_dir" -> models/          (each model goes to models/<model>/<data name>/)
     train "splits_dir" -> data/processed/  (the shared train/val/test split file)
     findings "out_dir"   -> results/model_performance_plots/   (uses the train target's data/models/split)
-    findings "cache_dir" -> data/processed/findings/   (model predictions + the Sobol simulations)
+    findings "interpretation_out_dir" -> results/model_interpretation/
+    findings "cache_dir" -> data/processed/findings/   (model predictions + simulator runs it needs)
 """
 
 import argparse
@@ -198,6 +199,12 @@ def findings_out_dir(cfg):
     return repo_path(cfg["out_dir"]) if cfg.get("out_dir") else ROOT / "results" / "model_performance_plots"
 
 
+def interpretation_out_dir(cfg):
+    if cfg.get("interpretation_out_dir"):
+        return repo_path(cfg["interpretation_out_dir"])
+    return ROOT / "results" / "model_interpretation"
+
+
 def findings_cache_dir(cfg):
     return repo_path(cfg["cache_dir"]) if cfg.get("cache_dir") else ROOT / "data" / "processed" / "findings"
 
@@ -208,7 +215,12 @@ def findings_caches(cfg, train_cfg, data_cfg):
     s = cfg.get("sobol", {})
     stem = sobol_csv_name(s.get("seed", 2026), s.get("n_base", 10000))
     d = findings_cache_dir(cfg)
-    return [d / f"{train_data(train_cfg, data_cfg).stem}_predictions.parquet", d / stem, d / f"{stem}.partial"]
+    from src.interpretation import gradcheck_name
+    i = cfg.get("interpretation", {})
+    steps = set(i.get("fd_steps", [0.001, 0.003, 0.01, 0.03])) | {i.get("fd_step", 0.01)}
+    grads = [gradcheck_name(i.get("seed", 7), i.get("n_validate", 200), float(s)) for s in steps]
+    return ([d / f"{train_data(train_cfg, data_cfg).stem}_predictions.parquet", d / stem, d / f"{stem}.partial"]
+            + [d / g for g in grads] + [d / f"{g}.partial" for g in grads])
 
 
 def build_findings(cfg, train_cfg, data_cfg):
@@ -217,9 +229,13 @@ def build_findings(cfg, train_cfg, data_cfg):
         raise BuildError(f"[findings] Input data not found: {csv}\nRun `python run.py data` first.")
     from src.findings import run_findings
     print(f"[findings] Analysing models trained on {csv.name}")
+    from src.interpretation import run_interpretation
+    full = {**cfg, "split_seed": train_cfg.get("split_seed", 42)}
     try:
-        run_findings(csv, {**cfg, "split_seed": train_cfg.get("split_seed", 42)}, models_root(train_cfg),
-                     splits_dir(train_cfg), findings_out_dir(cfg), findings_cache_dir(cfg))
+        run_findings(csv, full, models_root(train_cfg), splits_dir(train_cfg), findings_out_dir(cfg),
+                     findings_cache_dir(cfg))
+        run_interpretation(csv, full, models_root(train_cfg), splits_dir(train_cfg), interpretation_out_dir(cfg),
+                           findings_cache_dir(cfg))
     except (FileNotFoundError, ValueError) as err:
         raise BuildError(f"[findings] {err}")
 
@@ -236,7 +252,9 @@ def clean(data_cfg, viz_cfg, feat_cfg, train_cfg, find_cfg, assume_yes=False):
         features_out(feat_cfg, data_cfg),
         splits_path(csv, train_cfg.get("split_seed", 42), splits_dir(train_cfg))]
     from src.findings import FIGURES as FINDINGS
+    from src.interpretation import FIGURES as INTERPRETATION
     files += [findings_out_dir(find_cfg) / f for f in FINDINGS] + findings_caches(find_cfg, train_cfg, data_cfg)
+    files += [interpretation_out_dir(find_cfg) / f for f in INTERPRETATION]
     files = [p for p in files if p.exists()]
     dirs = [d for d in (model_dir(m, csv, models_root(train_cfg)) for m in MODELS) if d.is_dir()]
     if not files and not dirs:
